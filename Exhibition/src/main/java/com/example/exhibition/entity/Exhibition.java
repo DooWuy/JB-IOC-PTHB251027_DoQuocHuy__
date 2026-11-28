@@ -5,7 +5,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
@@ -18,7 +17,11 @@ import java.time.LocalDate;
 
 @Entity
 @Table(
-        name = "exhibitions"
+        name = "exhibitions",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_exhibitions_exhibition_name",
+                columnNames = "exhibition_name"
+        )
 )
 @Getter
 @Setter
