@@ -6,9 +6,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterErrors;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.LinkedHashMap;
@@ -25,6 +28,33 @@ public class GlobalExceptionHandler {
         }
 
         return error("Dữ liệu không hợp lệ", errors, HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleRequestParameterValidation(
+            HandlerMethodValidationException exception
+    ) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (ParameterValidationResult result : exception.getParameterValidationResults()) {
+            if (result instanceof ParameterErrors parameterErrors) {
+                for (FieldError fieldError : parameterErrors.getFieldErrors()) {
+                    errors.putIfAbsent(fieldError.getField(), fieldError.getDefaultMessage());
+                }
+                continue;
+            }
+
+            String parameterName = result.getMethodParameter().getParameterName();
+            String key = parameterName == null ? "request" : parameterName;
+            result.getResolvableErrors().stream()
+                    .findFirst()
+                    .ifPresent(error -> errors.putIfAbsent(key, error.getDefaultMessage()));
+        }
+
+        return error(
+                "Tham số yêu cầu không hợp lệ",
+                errors.isEmpty() ? null : errors,
+                HttpStatus.BAD_REQUEST
+        );
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

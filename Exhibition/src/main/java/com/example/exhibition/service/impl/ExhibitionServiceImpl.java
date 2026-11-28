@@ -12,26 +12,36 @@ import com.example.exhibition.exception.ResourceNotFoundException;
 import com.example.exhibition.mapper.ExhibitionMapper;
 import com.example.exhibition.repository.ExhibitionRepository;
 import com.example.exhibition.service.ExhibitionService;
+import com.example.exhibition.service.FileStorageService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @Transactional(readOnly = true)
 public class ExhibitionServiceImpl implements ExhibitionService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(ExhibitionServiceImpl.class);
     private static final short FINISHED_STATUS = 2;
 
     private final ExhibitionRepository exhibitionRepository;
     private final ExhibitionMapper exhibitionMapper;
+    private final FileStorageService fileStorageService;
 
     public ExhibitionServiceImpl(
             ExhibitionRepository exhibitionRepository,
-            ExhibitionMapper exhibitionMapper
+            ExhibitionMapper exhibitionMapper,
+            FileStorageService fileStorageService
     ) {
         this.exhibitionRepository = exhibitionRepository;
         this.exhibitionMapper = exhibitionMapper;
+        this.fileStorageService = fileStorageService;
     }
 
     @Override
@@ -59,18 +69,36 @@ public class ExhibitionServiceImpl implements ExhibitionService {
 
     @Override
     @Transactional
-    public ExhibitionResponse update(Long id, ExhibitionUpdateRequest request) {
+    public ExhibitionResponse update(Long id, ExhibitionUpdateRequest request, MultipartFile banner) {
         Exhibition exhibition = findExhibition(id);
         String normalizedName = normalizeName(request.exhibitionName());
 
-        // Loại trừ bản ghi hiện tại để người dùng được giữ nguyên tên cũ.
+        // Loại trừ bản ghi hiện tại .
         if (exhibitionRepository.existsByExhibitionNameIgnoreCaseAndIdNot(normalizedName, id)) {
             throw new DuplicateResourceException("Tên đã được sử dụng bởi triển lãm khác");
         }
 
-        exhibitionMapper.updateEntity(request, exhibition);
-        exhibition.setExhibitionName(normalizedName);
-        return exhibitionMapper.toResponse(exhibitionRepository.save(exhibition));
+        String oldBanner = exhibition.getBanner();
+        String newBanner = banner == null || banner.isEmpty()
+                ? null
+                : fileStorageService.store(banner);
+
+        try {
+            exhibitionMapper.updateEntity(request, exhibition);
+            exhibition.setExhibitionName(normalizedName);
+            if (newBanner != null) {
+                exhibition.setBanner(newBanner);
+            }
+
+            Exhibition saved = exhibitionRepository.saveAndFlush(exhibition);
+            if (newBanner != null) {
+                synchronizeBannerFiles(oldBanner, newBanner);
+            }
+            return exhibitionMapper.toResponse(saved);
+        } catch (RuntimeException exception) {
+            deleteQuietly(newBanner);
+            throw exception;
+        }
     }
 
     @Override
@@ -126,5 +154,38 @@ public class ExhibitionServiceImpl implements ExhibitionService {
 
     private String normalizeName(String exhibitionName) {
         return exhibitionName.trim();
+    }
+
+    private void synchronizeBannerFiles(String oldBanner, String newBanner) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteQuietly(oldBanner);
+            return;
+        }
+
+        // File cũ chỉ xóa sau commit; file mới sẽ được dọn nếu transaction rollback.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                deleteQuietly(oldBanner);
+            }
+
+            @Override
+            public void afterCompletion(int status) {
+                if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                    deleteQuietly(newBanner);
+                }
+            }
+        });
+    }
+
+    private void deleteQuietly(String storedPath) {
+        if (storedPath == null) {
+            return;
+        }
+        try {
+            fileStorageService.delete(storedPath);
+        } catch (RuntimeException exception) {
+            LOGGER.warn("Không thể dọn tệp banner: {}", storedPath, exception);
+        }
     }
 }

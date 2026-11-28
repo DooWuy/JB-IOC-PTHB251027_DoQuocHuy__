@@ -1,5 +1,5 @@
 package com.example.exhibition.exception;
-
+// ngoại lệ lưu file
 public class FileStorageException extends RuntimeException {
 
     public FileStorageException(String message) {

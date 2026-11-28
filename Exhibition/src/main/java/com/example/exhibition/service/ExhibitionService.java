@@ -6,6 +6,7 @@ import com.example.exhibition.dto.request.StatusUpdateRequest;
 import com.example.exhibition.dto.response.ExhibitionResponse;
 import com.example.exhibition.dto.response.PageResponse;
 import org.springframework.data.domain.Pageable;
+import org.springframework.web.multipart.MultipartFile;
 
 public interface ExhibitionService {
 
@@ -15,7 +16,7 @@ public interface ExhibitionService {
 
     ExhibitionResponse create(ExhibitionCreateRequest request);
 
-    ExhibitionResponse update(Long id, ExhibitionUpdateRequest request);
+    ExhibitionResponse update(Long id, ExhibitionUpdateRequest request, MultipartFile banner);
 
     ExhibitionResponse updateStatus(Long id, StatusUpdateRequest request);
 
